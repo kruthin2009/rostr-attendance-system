@@ -1,0 +1,111 @@
+rules_version = '2';
+
+// Server-side enforcement of the role model — this is the REAL security
+// boundary. The client-side RoleGate component is only a UX convenience;
+// anyone could bypass it by calling the SDK directly, which is exactly what
+// these rules prevent.
+//
+// Design: admins/{email}, teachers/{email}, students/{email} are all keyed
+// by the user's email. That means every role check below is a cheap,
+// allowed exists()/get() by known document path — no queries, no mirror
+// collection to keep in sync, no custom claims / Cloud Functions required.
+//
+// Collections:
+//   admins/{email}          existence = is an admin
+//   teachers/{email}        has .assignedClassIds[]
+//   students/{email}        has .classId, .faceDescriptor
+//   classes/{classId}       has .teacherId (= a teacher's email) + .studentIds[]
+//   attendance/{recordId}   recordId = `${classId}_${studentEmail}_${date}`; has .studentId (=student email), .teacherId (=teacher email)
+//   notifications/{id}      has .userEmail
+//   settings/{docId}        e.g. "app", "allowedDomains" — app-wide config
+//
+// KNOWN LIMITATION: a teacher can read any student's profile (not just their
+// own class's roster) is explicitly NOT allowed — canTeacherReadStudent()
+// below does an extra get() to confirm the student's class belongs to that
+// teacher. That costs one additional read per checked document; at large
+// scale, move heavy roster reads behind a Cloud Function instead. Students
+// can only ever read their own record.
+
+function isSignedIn() {
+  return request.auth != null;
+}
+
+function myEmail() {
+  return request.auth.token.email;
+}
+
+function isAdmin() {
+  return isSignedIn() && exists(/databases/$(database)/documents/admins/$(myEmail()));
+}
+
+function isTeacher() {
+  return isSignedIn() && exists(/databases/$(database)/documents/teachers/$(myEmail()));
+}
+
+function isStudent() {
+  return isSignedIn() && exists(/databases/$(database)/documents/students/$(myEmail()));
+}
+
+function canTeacherReadStudent(studentClassId) {
+  return isTeacher() &&
+    get(/databases/$(database)/documents/classes/$(studentClassId)).data.teacherId == myEmail();
+}
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    match /admins/{email} {
+      allow read: if isSignedIn() && (myEmail() == email || isAdmin());
+      allow write: if isAdmin();
+    }
+
+    match /teachers/{email} {
+      allow read: if isSignedIn() && (myEmail() == email || isAdmin() || isTeacher() || isStudent());
+      allow write: if isAdmin();
+    }
+
+    match /students/{email} {
+      allow read: if isSignedIn() && (
+        myEmail() == email ||
+        isAdmin() ||
+        canTeacherReadStudent(resource.data.classId)
+      );
+      // Admin manages the roster; students never self-edit attendance-
+      // relevant fields like classId or faceDescriptor.
+      allow write: if isAdmin();
+    }
+
+    match /classes/{classId} {
+      allow read: if isSignedIn();
+      allow write: if isAdmin();
+    }
+
+    match /attendance/{recordId} {
+      allow read: if isSignedIn() && (
+        isAdmin() ||
+        (isTeacher() && resource.data.teacherId == myEmail()) ||
+        (isStudent() && resource.data.studentId == myEmail())
+      );
+      // Attendance is created/updated only by the teacher who owns the
+      // session (or an admin doing a manual correction). Students never
+      // write their own attendance — that would defeat the point.
+      allow create: if isAdmin() ||
+        (isTeacher() && request.resource.data.teacherId == myEmail());
+      allow update: if isAdmin() ||
+        (isTeacher() && resource.data.teacherId == myEmail());
+      allow delete: if isAdmin();
+    }
+
+    match /notifications/{id} {
+      allow read: if isSignedIn() && (isAdmin() || resource.data.userEmail == myEmail());
+      allow create: if isAdmin() || isTeacher();
+      allow update: if isSignedIn() && resource.data.userEmail == myEmail(); // mark-as-read only
+      allow delete: if isAdmin();
+    }
+
+    match /settings/{docId} {
+      allow read: if isSignedIn();
+      allow write: if isAdmin();
+    }
+  }
+}

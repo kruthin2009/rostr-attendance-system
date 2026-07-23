@@ -1,0 +1,37 @@
+{
+  "name": "rostr-attendance",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start",
+    "lint": "next lint",
+    "seed:admin": "node scripts/seed-admin.mjs"
+  },
+  "dependencies": {
+    "next": "14.2.35",
+    "react": "18.3.1",
+    "react-dom": "18.3.1",
+    "firebase": "10.12.5",
+    "face-api.js": "0.22.2",
+    "recharts": "2.12.7",
+    "date-fns": "3.6.0",
+    "jspdf": "4.2.1",
+    "jspdf-autotable": "5.0.8",
+    "xlsx": "0.18.5",
+    "three": "0.160.1",
+    "@react-three/fiber": "8.15.19",
+    "@react-three/drei": "9.99.0",
+    "framer-motion": "11.2.10",
+    "gsap": "3.12.5",
+    "lenis": "1.1.6"
+  },
+  "devDependencies": {
+    "typescript": "5.5.4",
+    "@types/node": "20.14.15",
+    "@types/react": "18.3.3",
+    "@types/react-dom": "18.3.0",
+    "firebase-admin": "12.3.1"
+  }
+}
